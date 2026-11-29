@@ -1,5 +1,7 @@
 #include "keel/poly.h"
 
+#include "keel/arena.h"
+
 namespace keel::poly {
 
 namespace {
@@ -199,6 +201,23 @@ void polyval_batch(ArrayRef<f64> coeffs, ArrayRef<f64> xs, MutArrayRef<f64> out)
     }
 }
 
+void polyval_batch(ArrayRef<c64> coeffs, ArrayRef<c64> zs, MutArrayRef<c64> out) noexcept {
+    const usize n = min(zs.size(), out.size());
+    if (coeffs.empty()) {
+        for (usize i = 0; i < n; ++i) out[i] = c64(0.0, 0.0);
+        return;
+    }
+    const usize np = coeffs.size();
+    for (usize i = 0; i < n; ++i) {
+        c64 val = coeffs[0];
+        const c64 z = zs[i];
+        for (usize j = 1; j < np; ++j) {
+            val = val * z + coeffs[j];
+        }
+        out[i] = val;
+    }
+}
+
 void horner_deriv(ArrayRef<c64> coeffs, c64 z, c64& out_p, c64& out_dp) noexcept {
     if (coeffs.empty()) {
         out_p = c64(0.0, 0.0);
@@ -215,37 +234,55 @@ void horner_deriv(ArrayRef<c64> coeffs, c64 z, c64& out_p, c64& out_dp) noexcept
     out_dp = dp;
 }
 
-Array<c64> polyvalm(ArrayRef<c64> coeffs, ArrayRef<c64> a_colmajor, usize n, Allocator* alloc) {
-    Array<c64> result(alloc);
-    if (n == 0 || a_colmajor.size() / n < n) {
-        return result;
+Error polyvalm_into(ArrayRef<c64> coeffs, MatRef<c64> a, MutMatRef<c64> out, Allocator* scratch_alloc) {
+    if (a.empty() || out.empty() || a.rows() != a.cols() || out.rows() != a.rows() || out.cols() != a.cols()) {
+        return ErrorCode::InvalidArgument;
     }
-    const usize nn = n * n;
-    result.resize(nn);
-    for (usize i = 0; i < nn; ++i) result[i] = c64(0.0, 0.0);
+    const usize n = a.rows();
+    out.fill(c64(0.0, 0.0));
     if (coeffs.empty()) {
-        return result;
+        return Error::ok();
     }
 
     const c64 p0 = coeffs[0];
-    for (usize i = 0; i < n; ++i) result[i * n + i] = p0;
+    for (usize i = 0; i < n; ++i) out(i, i) = p0;
+    if (coeffs.size() == 1) {
+        return Error::ok();
+    }
 
-    Array<c64> next(alloc);
-    next.resize(nn);
+    ArenaTemp scratch = get_scratch(scratch_alloc);
+    MutArrayRef<c64> cur = scratch.alloc_slice<c64>(n * n);
+    MutArrayRef<c64> nxt = scratch.alloc_slice<c64>(n * n);
+    mem_copy(cur.data(), out.data(), n * n * sizeof(c64));
+    const c64* a_ptr = a.data();
+
     for (usize step = 1; step < coeffs.size(); ++step) {
         for (usize i = 0; i < n; ++i) {
             for (usize j = 0; j < n; ++j) {
                 c64 s(0.0, 0.0);
                 for (usize kk = 0; kk < n; ++kk) {
-                    s += result[kk * n + i] * a_colmajor[j * n + kk];
+                    s += cur[kk * n + i] * a_ptr[j * n + kk];
                 }
-                next[j * n + i] = s;
+                nxt[j * n + i] = s;
             }
         }
         const c64 pi = coeffs[step];
-        for (usize i = 0; i < n; ++i) next[i * n + i] += pi;
-        swap(result, next);
+        for (usize i = 0; i < n; ++i) nxt[i * n + i] += pi;
+        swap(cur, nxt);
     }
+    mem_copy(out.data(), cur.data(), n * n * sizeof(c64));
+    return Error::ok();
+}
+
+Result<Array<c64>> polyvalm(ArrayRef<c64> coeffs, MatRef<c64> a, Allocator* alloc) {
+    if (a.empty() || a.rows() != a.cols()) {
+        return ErrorCode::InvalidArgument;
+    }
+    const usize n = a.rows();
+    Array<c64> result(alloc);
+    result.resize(n * n);
+    MutMatRef<c64> out_view(result, n, n);
+    KEEL_TRY(polyvalm_into(coeffs, a, out_view, alloc));
     return result;
 }
 
@@ -412,31 +449,76 @@ Array<c64> roots(ArrayRef<c64> coeffs, Allocator* alloc) {
 }
 
 Array<c64> roots(ArrayRef<f64> coeffs, Allocator* alloc) {
-    Array<c64> cc(alloc);
-    cc.resize(coeffs.size());
+    ArenaTemp scratch = get_scratch(alloc);
+    MutArrayRef<c64> cc = scratch.alloc_slice<c64>(coeffs.size());
     for (usize i = 0; i < coeffs.size(); ++i) cc[i] = c64(coeffs[i], 0.0);
-    return roots(ArrayRef<c64>(cc.data(), cc.size()), alloc);
+    return roots(ArrayRef<c64>(cc), alloc);
+}
+
+Result<usize> roots_into(ArrayRef<c64> coeffs, MutArrayRef<c64> out, Allocator* scratch_alloc) {
+    ArenaTemp scratch = get_scratch(scratch_alloc);
+    Array<c64> r = roots(coeffs, scratch.allocator());
+    if (r.size() > out.size()) {
+        return ErrorCode::OutOfRange;
+    }
+    if (!r.empty()) {
+        mem_copy(out.data(), r.data(), r.size() * sizeof(c64));
+    }
+    return r.size();
+}
+
+Result<usize> roots_into(ArrayRef<f64> coeffs, MutArrayRef<c64> out, Allocator* scratch_alloc) {
+    ArenaTemp scratch = get_scratch(scratch_alloc);
+    Array<c64> r = roots(coeffs, scratch.allocator());
+    if (r.size() > out.size()) {
+        return ErrorCode::OutOfRange;
+    }
+    if (!r.empty()) {
+        mem_copy(out.data(), r.data(), r.size() * sizeof(c64));
+    }
+    return r.size();
+}
+
+Error from_roots_c64_into(ArrayRef<c64> root_list, MutArrayRef<c64> out) noexcept {
+    const usize n = root_list.size();
+    if (out.size() != n + 1) {
+        return ErrorCode::InvalidArgument;
+    }
+    out[0] = c64(1.0, 0.0);
+    for (usize i = 1; i <= n; ++i) out[i] = c64(0.0, 0.0);
+    for (usize i = 0; i < n; ++i) {
+        for (usize j = i + 1; j >= 1; --j) {
+            out[j] = out[j] - root_list[i] * out[j - 1];
+        }
+    }
+    return Error::ok();
 }
 
 Array<c64> from_roots_c64(ArrayRef<c64> root_list, Allocator* alloc) {
     const usize n = root_list.size();
     Array<c64> p(alloc);
     p.resize(n + 1);
-    p[0] = c64(1.0, 0.0);
-    for (usize i = 1; i <= n; ++i) p[i] = c64(0.0, 0.0);
-    for (usize i = 0; i < n; ++i) {
-        for (usize j = i + 1; j >= 1; --j) {
-            p[j] = p[j] - root_list[i] * p[j - 1];
-        }
-    }
+    (void)from_roots_c64_into(root_list, p);
     return p;
 }
 
+Error from_roots_into(ArrayRef<c64> root_list, MutArrayRef<f64> out, Allocator* scratch_alloc) {
+    const usize n = root_list.size();
+    if (out.size() != n + 1) {
+        return ErrorCode::InvalidArgument;
+    }
+    ArenaTemp scratch = get_scratch(scratch_alloc);
+    MutArrayRef<c64> pc = scratch.alloc_slice<c64>(n + 1);
+    (void)from_roots_c64_into(root_list, pc);
+    for (usize i = 0; i <= n; ++i) out[i] = pc[i].real();
+    return Error::ok();
+}
+
 Array<f64> from_roots(ArrayRef<c64> root_list, Allocator* alloc) {
-    Array<c64> pc = from_roots_c64(root_list, alloc);
+    const usize n = root_list.size();
     Array<f64> r(alloc);
-    r.resize(pc.size());
-    for (usize i = 0; i < pc.size(); ++i) r[i] = pc[i].real();
+    r.resize(n + 1);
+    (void)from_roots_into(root_list, r, alloc);
     return r;
 }
 
@@ -444,32 +526,42 @@ Array<f64> from_roots(ArrayRef<c64> root_list, Allocator* alloc) {
 // Arithmetic & Calculus
 // ============================================================================
 
+Error mul_into(ArrayRef<f64> a, ArrayRef<f64> b, MutArrayRef<f64> out) noexcept {
+    if (a.empty() || b.empty()) {
+        return out.empty() ? Error::ok() : Error{ErrorCode::InvalidArgument, 0};
+    }
+    const usize rn = a.size() + b.size() - 1;
+    if (out.size() != rn) {
+        return ErrorCode::InvalidArgument;
+    }
+    for (usize i = 0; i < rn; ++i) out[i] = 0.0;
+    for (usize i = 0; i < a.size(); ++i) {
+        for (usize j = 0; j < b.size(); ++j) {
+            out[i + j] += a[i] * b[j];
+        }
+    }
+    return Error::ok();
+}
+
 Array<f64> mul(ArrayRef<f64> a, ArrayRef<f64> b, Allocator* alloc) {
     Array<f64> r(alloc);
     if (a.empty() || b.empty()) return r;
     const usize rn = a.size() + b.size() - 1;
     r.resize(rn);
-    for (usize i = 0; i < rn; ++i) r[i] = 0.0;
-    for (usize i = 0; i < a.size(); ++i) {
-        for (usize j = 0; j < b.size(); ++j) {
-            r[i + j] += a[i] * b[j];
-        }
-    }
+    (void)mul_into(a, b, r);
     return r;
 }
 
-DivResult div(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* alloc) {
-    DivResult res{Status::Ok, Array<f64>(alloc), Array<f64>(alloc)};
+Result<DivResult> div(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* alloc) {
+    DivResult res{Array<f64>(alloc), Array<f64>(alloc)};
     if (a.empty()) {
-        res.status = Status::ZeroDivisor;
-        return res;
+        return ErrorCode::Singular;
     }
     usize a_off = 0;
     while (a_off + 1 < a.size() && a[a_off] == 0.0) ++a_off;
     const usize a_eff = a.size() - a_off;
     if (a_eff == 0 || a[a_off] == 0.0) {
-        res.status = Status::ZeroDivisor;
-        return res;
+        return ErrorCode::Singular;
     }
 
     const usize nb = b.size();
@@ -481,8 +573,8 @@ DivResult div(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* alloc) {
         return res;
     }
 
-    Array<f64> bb(alloc);
-    bb.resize(nb);
+    ArenaTemp scratch = get_scratch(alloc);
+    MutArrayRef<f64> bb = scratch.alloc_slice<f64>(nb);
     for (usize i = 0; i < nb; ++i) bb[i] = b[i];
 
     const f64 a_lead = a[a_off];
@@ -509,13 +601,39 @@ DivResult div(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* alloc) {
     return res;
 }
 
+Result<usize> deriv_into(ArrayRef<f64> p, MutArrayRef<f64> out) noexcept {
+    if (p.size() <= 1) {
+        if (out.size() < 1) return ErrorCode::OutOfRange;
+        out[0] = 0.0;
+        return usize{1};
+    }
+    const usize n = p.size() - 1;
+    usize lo = 0;
+    while (lo + 1 < n && (p[lo] * as<f64>(n - lo)) == 0.0) ++lo;
+    const usize out_len = n - lo;
+    if (out.size() < out_len) {
+        return ErrorCode::OutOfRange;
+    }
+    for (usize i = 0; i < out_len; ++i) {
+        const usize idx = lo + i;
+        out[i] = p[idx] * as<f64>(n - idx);
+    }
+    return out_len;
+}
+
 Array<f64> deriv(ArrayRef<f64> p, Allocator* alloc) {
     Array<f64> d = deriv_raw(p, alloc);
     trim_leading_zeros(d);
     return d;
 }
 
-DerivRatioResult deriv_ratio(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* alloc) {
+Result<DerivRatioResult> deriv_ratio(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* alloc) {
+    usize a_off = 0;
+    while (a_off + 1 < a.size() && a[a_off] == 0.0) ++a_off;
+    if (a.empty() || a[a_off] == 0.0) {
+        return ErrorCode::Singular;
+    }
+
     Array<f64> bp = deriv_raw(b, alloc);
     Array<f64> ap = deriv_raw(a, alloc);
     Array<f64> t1 = mul(a, ArrayRef<f64>(bp.data(), bp.size()), alloc);
@@ -538,22 +656,27 @@ DerivRatioResult deriv_ratio(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* alloc)
 
     Array<f64> den = mul(a, a, alloc);
     trim_leading_zeros(den);
-    return {move(num), move(den)};
+    return DerivRatioResult{move(num), move(den)};
+}
+
+Error integ_into(ArrayRef<f64> p, f64 k, MutArrayRef<f64> out) noexcept {
+    const usize req = p.empty() ? 1u : (p.size() + 1u);
+    if (out.size() != req) {
+        return ErrorCode::InvalidArgument;
+    }
+    const usize n = p.size();
+    for (usize i = 0; i < n; ++i) {
+        out[i] = p[i] / as<f64>(n - i);
+    }
+    out[n] = k;
+    return Error::ok();
 }
 
 Array<f64> integ(ArrayRef<f64> p, f64 k, Allocator* alloc) {
+    const usize req = p.empty() ? 1u : (p.size() + 1u);
     Array<f64> r(alloc);
-    if (p.empty()) {
-        r.resize(1);
-        r[0] = k;
-        return r;
-    }
-    const usize n = p.size();
-    r.resize(n + 1);
-    for (usize i = 0; i < n; ++i) {
-        r[i] = p[i] / as<f64>(n - i);
-    }
-    r[n] = k;
+    r.resize(req);
+    (void)integ_into(p, k, r);
     return r;
 }
 
@@ -561,31 +684,32 @@ Array<f64> integ(ArrayRef<f64> p, f64 k, Allocator* alloc) {
 // Curve Fitting (Householder QR on Vandermonde)
 // ============================================================================
 
-FitResult polyfit(ArrayRef<f64> x, ArrayRef<f64> y, i32 deg, Allocator* alloc) {
-    FitResult res{Status::Ok, Array<f64>(alloc)};
+Error polyfit_into(ArrayRef<f64> x, ArrayRef<f64> y, i32 deg, MutArrayRef<f64> out_coeffs,
+                   Allocator* scratch_alloc) {
     const usize m = x.size();
     if (m == 0 || y.size() != m || deg < 0 || !all_finite_f64(x) || !all_finite_f64(y)) {
-        res.status = Status::InvalidInput;
-        return res;
+        return ErrorCode::InvalidArgument;
+    }
+    const usize np = as<usize>(deg) + 1;
+    if (out_coeffs.size() != np) {
+        return ErrorCode::InvalidArgument;
     }
 
-    const usize np = as<usize>(deg) + 1;
     if (np > m) {
-        FitResult sub = polyfit(x, y, as<i32>(m - 1), alloc);
-        if (!sub.ok()) return sub;
-        res.coeffs.resize(np);
+        ArenaTemp scratch = get_scratch(scratch_alloc);
+        MutArrayRef<f64> sub = scratch.alloc_slice<f64>(m);
+        KEEL_TRY(polyfit_into(x, y, as<i32>(m - 1), sub, scratch_alloc));
         const usize offset = np - m;
-        for (usize j = 0; j < offset; ++j) res.coeffs[j] = 0.0;
-        for (usize j = 0; j < m; ++j) res.coeffs[offset + j] = sub.coeffs[j];
-        return res;
+        for (usize j = 0; j < offset; ++j) out_coeffs[j] = 0.0;
+        for (usize j = 0; j < m; ++j) out_coeffs[offset + j] = sub[j];
+        return Error::ok();
     }
 
     if (deg == 0) {
         f64 sum_y = 0.0;
         for (usize i = 0; i < m; ++i) sum_y += y[i];
-        res.coeffs.resize(1);
-        res.coeffs[0] = sum_y / as<f64>(m);
-        return res;
+        out_coeffs[0] = sum_y / as<f64>(m);
+        return Error::ok();
     }
 
     // Center and scale x to t = (x - mu) / sigma for a well-conditioned Vandermonde matrix.
@@ -602,15 +726,13 @@ FitResult polyfit(ArrayRef<f64> x, ArrayRef<f64> y, i32 deg, Allocator* alloc) {
     if (sigma == 0.0) {
         f64 sum_y = 0.0;
         for (usize i = 0; i < m; ++i) sum_y += y[i];
-        res.coeffs.resize(np);
-        for (usize j = 0; j + 1 < np; ++j) res.coeffs[j] = 0.0;
-        res.coeffs[np - 1] = sum_y / as<f64>(m);
-        return res;
+        for (usize j = 0; j + 1 < np; ++j) out_coeffs[j] = 0.0;
+        out_coeffs[np - 1] = sum_y / as<f64>(m);
+        return Error::ok();
     }
 
-    // Vandermonde A[j * m + i] = t[i]^(deg - j), column-major, built via repeated multiplication.
-    Array<f64> a_mat(alloc);
-    a_mat.resize(m * np);
+    ArenaTemp scratch = get_scratch(scratch_alloc);
+    MutArrayRef<f64> a_mat = scratch.alloc_slice<f64>(m * np);
     for (usize i = 0; i < m; ++i) {
         const f64 ti = (x[i] - mu) / sigma;
         f64 p_val = 1.0;
@@ -620,8 +742,7 @@ FitResult polyfit(ArrayRef<f64> x, ArrayRef<f64> y, i32 deg, Allocator* alloc) {
         }
     }
 
-    Array<f64> rhs(alloc);
-    rhs.resize(m);
+    MutArrayRef<f64> rhs = scratch.alloc_slice<f64>(m);
     for (usize i = 0; i < m; ++i) rhs[i] = y[i];
 
     for (usize k = 0; k < np; ++k) {
@@ -665,8 +786,7 @@ FitResult polyfit(ArrayRef<f64> x, ArrayRef<f64> y, i32 deg, Allocator* alloc) {
     }
     const f64 diag_tol = 1e-14 * max_diag;
 
-    Array<f64> q(alloc);
-    q.resize(np);
+    MutArrayRef<f64> q = scratch.alloc_slice<f64>(np);
     for (usize kk = np; kk > 0; --kk) {
         const usize k = kk - 1;
         f64 s = rhs[k];
@@ -675,61 +795,70 @@ FitResult polyfit(ArrayRef<f64> x, ArrayRef<f64> y, i32 deg, Allocator* alloc) {
         q[k] = (abs(diag) > diag_tol) ? (s / diag) : 0.0;
     }
 
-    // Expand p(x) = q((x - mu) / sigma) = q(a_lin * x + b_lin) via Horner polynomial composition.
     const f64 a_lin = 1.0 / sigma;
     const f64 b_lin = -mu / sigma;
-    Array<f64> cur(alloc);
-    Array<f64> nxt(alloc);
-    cur.resize(np);
-    nxt.resize(np);
-    cur[0] = q[0];
+    MutArrayRef<f64> nxt = scratch.alloc_slice<f64>(np);
+    out_coeffs[0] = q[0];
     for (usize step = 1; step < np; ++step) {
-        nxt[0] = cur[0] * a_lin;
+        nxt[0] = out_coeffs[0] * a_lin;
         for (usize j = 1; j < step; ++j) {
-            nxt[j] = cur[j] * a_lin + cur[j - 1] * b_lin;
+            nxt[j] = out_coeffs[j] * a_lin + out_coeffs[j - 1] * b_lin;
         }
-        nxt[step] = cur[step - 1] * b_lin + q[step];
-        for (usize j = 0; j <= step; ++j) cur[j] = nxt[j];
+        nxt[step] = out_coeffs[step - 1] * b_lin + q[step];
+        for (usize j = 0; j <= step; ++j) out_coeffs[j] = nxt[j];
     }
+    return Error::ok();
+}
 
-    res.coeffs = move(cur);
-    return res;
+Result<Array<f64>> polyfit(ArrayRef<f64> x, ArrayRef<f64> y, i32 deg, Allocator* alloc) {
+    if (deg < 0) {
+        return ErrorCode::InvalidArgument;
+    }
+    Array<f64> coeffs(alloc);
+    coeffs.resize(as<usize>(deg) + 1);
+    KEEL_TRY(polyfit_into(x, y, deg, coeffs, alloc));
+    return coeffs;
 }
 
 // ============================================================================
 // Pade Time-Delay Approximant
 // ============================================================================
 
-PadeResult pade_delay(f64 t, i32 order, Allocator* alloc) {
-    PadeResult res{Status::Ok, Array<f64>(alloc), Array<f64>(alloc)};
+Error pade_delay_into(f64 t, i32 order, MutArrayRef<f64> out_num, MutArrayRef<f64> out_den) noexcept {
     if (order < 0 || !is_finite(t) || t < 0.0) {
-        res.status = Status::InvalidInput;
-        return res;
+        return ErrorCode::InvalidArgument;
+    }
+    const usize req = (t == 0.0 || order == 0) ? 1u : (as<usize>(order) + 1u);
+    if (out_num.size() != req || out_den.size() != req) {
+        return ErrorCode::InvalidArgument;
     }
     if (t == 0.0 || order == 0) {
-        res.num.resize(1);
-        res.den.resize(1);
-        res.num[0] = 1.0;
-        res.den[0] = 1.0;
-        return res;
+        out_num[0] = 1.0;
+        out_den[0] = 1.0;
+        return Error::ok();
     }
 
-    // Monic [n/n] Pade of exp(-t*s):
-    //   den[0] = 1, den[k] = den[k-1] * (n + k) * (n - k + 1) / (k * t)
-    //   num[k] = (-1)^(n - k) * den[k]
-    const usize n = as<usize>(order) + 1;
-    res.num.resize(n);
-    res.den.resize(n);
-    res.den[0] = 1.0;
+    out_den[0] = 1.0;
     for (i32 k = 1; k <= order; ++k) {
-        const f64 factor =
-            (as<f64>(order + k) * as<f64>(order - k + 1)) / (as<f64>(k) * t);
-        res.den[as<usize>(k)] = res.den[as<usize>(k - 1)] * factor;
+        const f64 factor = (as<f64>(order + k) * as<f64>(order - k + 1)) / (as<f64>(k) * t);
+        out_den[as<usize>(k)] = out_den[as<usize>(k - 1)] * factor;
     }
     for (i32 k = 0; k <= order; ++k) {
         const f64 sign = (((order - k) & 1) == 0) ? 1.0 : -1.0;
-        res.num[as<usize>(k)] = sign * res.den[as<usize>(k)];
+        out_num[as<usize>(k)] = sign * out_den[as<usize>(k)];
     }
+    return Error::ok();
+}
+
+Result<PadeResult> pade_delay(f64 t, i32 order, Allocator* alloc) {
+    if (order < 0 || !is_finite(t) || t < 0.0) {
+        return ErrorCode::InvalidArgument;
+    }
+    const usize req = (t == 0.0 || order == 0) ? 1u : (as<usize>(order) + 1u);
+    PadeResult res{Array<f64>(alloc), Array<f64>(alloc)};
+    res.num.resize(req);
+    res.den.resize(req);
+    KEEL_TRY(pade_delay_into(t, order, res.num, res.den));
     return res;
 }
 
@@ -737,17 +866,15 @@ PadeResult pade_delay(f64 t, i32 order, Allocator* alloc) {
 // Partial Fraction Expansion: s-domain residue
 // ============================================================================
 
-ResidueResult residue(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* alloc) {
-    ResidueResult out{Status::Ok, Array<c64>(alloc), Array<c64>(alloc), Array<f64>(alloc)};
+Result<ResidueResult> residue(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* alloc) {
+    ResidueResult out{Array<c64>(alloc), Array<c64>(alloc), Array<f64>(alloc)};
     if (!all_finite_f64(b) || !all_finite_f64(a)) {
-        out.status = Status::InvalidInput;
-        return out;
+        return ErrorCode::InvalidArgument;
     }
     Array<f64> a_poly = strip_leading_copy(a, alloc);
     Array<f64> b_poly = strip_leading_copy(b, alloc);
     if (a_poly.empty() || a_poly[0] == 0.0) {
-        out.status = Status::ZeroDivisor;
-        return out;
+        return ErrorCode::Singular;
     }
 
     // Polynomial division: B = K * A + R (deg R < deg A).
@@ -835,8 +962,7 @@ ResidueResult residue(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* alloc) {
                 const c64 num = horner_real_at_c64(ArrayRef<f64>(r_poly.data(), r_poly.size()), poles[i]);
                 const c64 den = horner_real_at_c64(ArrayRef<f64>(a_prime.data(), a_prime.size()), poles[i]);
                 if (abs(den) < 1e-300) {
-                    out.status = Status::DegeneratePole;
-                    return out;
+                    return ErrorCode::Singular;
                 }
                 out.r.push_back(num / den);
             }
@@ -859,8 +985,7 @@ ResidueResult residue(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* alloc) {
                                            : horner_real_at_c64(ArrayRef<f64>(r_poly.data(), r_poly.size()), g.p);
             const c64 den = horner_real_at_c64(ArrayRef<f64>(a_prime.data(), a_prime.size()), g.p);
             if (abs(den) < 1e-300) {
-                out.status = Status::DegeneratePole;
-                return out;
+                return ErrorCode::Singular;
             }
             out.r.push_back(r_poly.empty() ? c64(0.0, 0.0) : (num / den));
             out.p.push_back(g.p);
@@ -875,8 +1000,7 @@ ResidueResult residue(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* alloc) {
         }
         Array<c64> dser = taylor_coeffs_c64(ArrayRef<c64>(dk.data(), dk.size()), g.p, g.m, alloc);
         if (dser.empty() || abs(dser[0]) < 1e-300) {
-            out.status = Status::DegeneratePole;
-            return out;
+            return ErrorCode::Singular;
         }
 
         Array<c64> recip(alloc);
@@ -919,15 +1043,13 @@ ResidueResult residue(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* alloc) {
 // Partial Fraction Expansion: z-domain residuez
 // ============================================================================
 
-ResidueResult residuez(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* alloc) {
-    ResidueResult out{Status::Ok, Array<c64>(alloc), Array<c64>(alloc), Array<f64>(alloc)};
+Result<ResidueResult> residuez(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* alloc) {
+    ResidueResult out{Array<c64>(alloc), Array<c64>(alloc), Array<f64>(alloc)};
     if (!all_finite_f64(b) || !all_finite_f64(a)) {
-        out.status = Status::InvalidInput;
-        return out;
+        return ErrorCode::InvalidArgument;
     }
     if (a.empty() || a[0] == 0.0) {
-        out.status = Status::ZeroDivisor;
-        return out;
+        return ErrorCode::Singular;
     }
     // In z^-1 ascending powers, trailing zeros are redundant high-power terms;
     // leading zeros in b represent genuine z^-k delays and MUST be preserved.
@@ -1111,8 +1233,7 @@ ResidueResult residuez(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* alloc) {
         const c64 x_inv = c64(1.0, 0.0) / poles[i];
         const c64 den = polyval(ArrayRef<c64>(temp_flip.data(), temp_flip.size()), x_inv);
         if (abs(den) < 1e-300) {
-            out.status = Status::DegeneratePole;
-            return out;
+            return ErrorCode::Singular;
         }
         out.r[i] = polyval(ArrayRef<c64>(bflip.data(), bflip.size()), x_inv) / den;
         jdone[i] = 1;
@@ -1157,8 +1278,7 @@ ResidueResult residuez(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* alloc) {
             }
             const c64 d = ata[col * nm + col];
             if (abs(d) < 1e-300) {
-                out.status = Status::DegeneratePole;
-                return out;
+                return ErrorCode::Singular;
             }
             for (usize c = col; c < nm; ++c) ata[col * nm + c] /= d;
             atb[col] /= d;
