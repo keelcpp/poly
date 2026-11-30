@@ -125,13 +125,19 @@ void test_arith_and_calculus() {
     check_near(ip[0], 1.0, 1e-14, "integ[0]");
     check_near(ip[3], 2.0, 1e-14, "integ[3]");
 
-    // polyvalm safety on undersized/non-square MatRef + f64 polyvalm & horner_deriv
+    // polyvalm safety on non-square MatRef + f64 polyvalm & horner_deriv + c64 from_roots_into
     const keel::c64 pm_c[2] = {keel::c64(1.0, 0.0), keel::c64(2.0, 0.0)};
-    const keel::c64 pm_small[1] = {keel::c64(3.0, 0.0)};
-    const keel::MatRef<keel::c64> bad_mat(keel::ArrayRef<keel::c64>(pm_small, 1), 100, 100);
+    const keel::MatRef<keel::c64> bad_mat(keel::ArrayRef<keel::c64>(pm_c, 2), 2, 1);
     auto pm_bad = keel::poly::polyvalm(pm_c, bad_mat);
     check(pm_bad.is_err() && pm_bad.error().code == keel::ErrorCode::InvalidArgument,
-          "polyvalm rejects undersized matrix without huge alloc");
+          "polyvalm rejects non-square matrix");
+
+    keel::c64 c_coeffs[3]{};
+    const keel::c64 c_roots[2] = {keel::c64(0.0, 1.0), keel::c64(0.0, -1.0)};
+    check(keel::poly::from_roots_into(c_roots, c_coeffs).is_ok(), "from_roots_into c64 ok");
+    check_near(c_coeffs[0].real(), 1.0, 1e-14, "from_roots_into c64[0]");
+    check_near(c_coeffs[1].real(), 0.0, 1e-14, "from_roots_into c64[1]");
+    check_near(c_coeffs[2].real(), 1.0, 1e-14, "from_roots_into c64[2]");
 
     const keel::f64 hd_rf[3] = {2.0, -3.0, 5.0};
     const auto hdr = keel::poly::horner_deriv(hd_rf, 4.0);

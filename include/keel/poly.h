@@ -54,7 +54,7 @@ struct HornerDerivResult {
                                        Allocator* scratch_alloc = nullptr);
 
 /// Expand monic polynomial prod_i (x - r_i) returning complex coefficients (`size == root_list.size() + 1`).
-[[nodiscard]] Error from_roots_c64_into(ArrayRef<c64> root_list, MutArrayRef<c64> out) noexcept;
+[[nodiscard]] Error from_roots_into(ArrayRef<c64> root_list, MutArrayRef<c64> out) noexcept;
 [[nodiscard]] Array<c64> from_roots_c64(ArrayRef<c64> root_list, Allocator* alloc = nullptr);
 
 /// Expand monic polynomial prod_i (x - r_i) returning real parts of coefficients (`size == root_list.size() + 1`).

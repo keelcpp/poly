@@ -568,7 +568,7 @@ Result<usize> roots_into(ArrayRef<f64> coeffs, MutArrayRef<c64> out, Allocator* 
     return r.size();
 }
 
-Error from_roots_c64_into(ArrayRef<c64> root_list, MutArrayRef<c64> out) noexcept {
+Error from_roots_into(ArrayRef<c64> root_list, MutArrayRef<c64> out) noexcept {
     const usize n = root_list.size();
     if (out.size() < n + 1) {
         return ErrorCode::InvalidArgument;
@@ -587,7 +587,7 @@ Array<c64> from_roots_c64(ArrayRef<c64> root_list, Allocator* alloc) {
     const usize n = root_list.size();
     Array<c64> p(alloc);
     p.resize(n + 1);
-    KEEL_ASSERT(from_roots_c64_into(root_list, p).is_ok());
+    KEEL_ASSERT(from_roots_into(root_list, p).is_ok());
     return p;
 }
 
@@ -598,7 +598,7 @@ Error from_roots_into(ArrayRef<c64> root_list, MutArrayRef<f64> out, Allocator* 
     }
     ArenaTemp scratch = get_scratch(scratch_alloc);
     MutArrayRef<c64> pc = scratch.alloc_slice<c64>(n + 1);
-    KEEL_ASSERT(from_roots_c64_into(root_list, pc).is_ok());
+    KEEL_ASSERT(from_roots_into(root_list, pc).is_ok());
     for (usize i = 0; i <= n; ++i) out[i] = pc[i].real();
     return Error::ok();
 }
