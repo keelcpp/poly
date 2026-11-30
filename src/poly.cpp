@@ -587,7 +587,7 @@ Array<c64> from_roots_c64(ArrayRef<c64> root_list, Allocator* alloc) {
     const usize n = root_list.size();
     Array<c64> p(alloc);
     p.resize(n + 1);
-    (void)from_roots_c64_into(root_list, p);
+    KEEL_ASSERT(from_roots_c64_into(root_list, p).is_ok());
     return p;
 }
 
@@ -598,7 +598,7 @@ Error from_roots_into(ArrayRef<c64> root_list, MutArrayRef<f64> out, Allocator* 
     }
     ArenaTemp scratch = get_scratch(scratch_alloc);
     MutArrayRef<c64> pc = scratch.alloc_slice<c64>(n + 1);
-    (void)from_roots_c64_into(root_list, pc);
+    KEEL_ASSERT(from_roots_c64_into(root_list, pc).is_ok());
     for (usize i = 0; i <= n; ++i) out[i] = pc[i].real();
     return Error::ok();
 }
@@ -607,7 +607,7 @@ Array<f64> from_roots(ArrayRef<c64> root_list, Allocator* alloc) {
     const usize n = root_list.size();
     Array<f64> r(alloc);
     r.resize(n + 1);
-    (void)from_roots_into(root_list, r, alloc);
+    KEEL_ASSERT(from_roots_into(root_list, r, alloc).is_ok());
     return r;
 }
 
@@ -637,7 +637,7 @@ Array<f64> mul(ArrayRef<f64> a, ArrayRef<f64> b, Allocator* alloc) {
     if (a.empty() || b.empty()) return r;
     const usize rn = a.size() + b.size() - 1;
     r.resize(rn);
-    (void)mul_into(a, b, r);
+    KEEL_ASSERT(mul_into(a, b, r).is_ok());
     return r;
 }
 
@@ -768,7 +768,7 @@ Array<f64> integ(ArrayRef<f64> p, f64 k, Allocator* alloc) {
     const usize req = p.empty() ? 1u : (p.size() + 1u);
     Array<f64> r(alloc);
     r.resize(req);
-    (void)integ_into(p, k, r);
+    KEEL_ASSERT(integ_into(p, k, r).is_ok());
     return r;
 }
 
@@ -999,7 +999,7 @@ Result<ResidueResult> residue(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* alloc
         for (usize i = 0; i < b_poly.size(); ++i) r_poly[i] = b_poly[i];
     }
 
-    KEEL_TRY_ASSIGN(Array<c64> poles, roots(ArrayRef<f64>(a_poly.data(), a_poly.size()), alloc));
+    KEEL_TRY_ASSIGN(Array<c64> poles, roots(ArrayRef<f64>(a_poly.data(), a_poly.size()), salloc));
 
     struct PoleGroup {
         c64 p;
@@ -1066,7 +1066,7 @@ Result<ResidueResult> residue(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* alloc
             out.r.resize(poles.size());
             for (usize i = 0; i < poles.size(); ++i) out.r[i] = c64(0.0, 0.0);
         }
-        out.p = move(poles);
+        for (usize i = 0; i < poles.size(); ++i) out.p.push_back(poles[i]);
         return out;
     }
 
@@ -1203,7 +1203,7 @@ Result<ResidueResult> residuez(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* allo
         if (bp.empty()) bp.push_back(0.0);
     }
 
-    KEEL_TRY_ASSIGN(Array<c64> poles, roots(ArrayRef<f64>(a_poly.data(), a_poly.size()), alloc));
+    KEEL_TRY_ASSIGN(Array<c64> poles, roots(ArrayRef<f64>(a_poly.data(), a_poly.size()), salloc));
     for (usize i = 0; i < poles.size(); ++i) {
         if (abs(poles[i].imag()) < 1e-4 * (1.0 + abs(poles[i]))) {
             poles[i] = c64(poles[i].real(), 0.0);
@@ -1234,7 +1234,7 @@ Result<ResidueResult> residuez(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* allo
         Array<u8> used(salloc);
         used.resize(m);
         for (usize i = 0; i < m; ++i) used[i] = 0;
-        Array<c64> grouped(alloc);
+        Array<c64> grouped(salloc);
         grouped.reserve(m);
 
         for (usize i = 0; i < m; ++i) {
@@ -1393,7 +1393,7 @@ Result<ResidueResult> residuez(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* allo
         for (usize r = 0; r < nm; ++r) out.r[jkl[r]] = atb[r];
     }
 
-    out.p = move(poles);
+    out.p = Array<c64>::from(poles.as_ref(), alloc);
     return out;
 }
 
