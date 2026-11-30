@@ -18,40 +18,55 @@ namespace keel::poly {
 
 [[nodiscard]] f64 polyval(ArrayRef<f64> coeffs, f64 x) noexcept;
 [[nodiscard]] c64 polyval(ArrayRef<c64> coeffs, c64 z) noexcept;
-void polyval_batch(ArrayRef<f64> coeffs, ArrayRef<f64> xs, MutArrayRef<f64> out) noexcept;
-void polyval_batch(ArrayRef<c64> coeffs, ArrayRef<c64> zs, MutArrayRef<c64> out) noexcept;
+[[nodiscard]] Error polyval_batch(ArrayRef<f64> coeffs, ArrayRef<f64> xs, MutArrayRef<f64> out) noexcept;
+[[nodiscard]] Error polyval_batch(ArrayRef<c64> coeffs, ArrayRef<c64> zs, MutArrayRef<c64> out) noexcept;
 
-/// Evaluate p(z) and p'(z) simultaneously via Horner's method.
-void horner_deriv(ArrayRef<c64> coeffs, c64 z, c64& out_p, c64& out_dp) noexcept;
+template <typename T>
+struct HornerDerivResult {
+    T p{};
+    T dp{};
+};
+
+/// Evaluate p(x) and p'(x) simultaneously via Horner's method.
+[[nodiscard]] HornerDerivResult<f64> horner_deriv(ArrayRef<f64> coeffs, f64 x) noexcept;
+[[nodiscard]] HornerDerivResult<c64> horner_deriv(ArrayRef<c64> coeffs, c64 z) noexcept;
 
 /// Evaluate matrix polynomial p(A) for a square column-major matrix `a`.
-Error polyvalm_into(ArrayRef<c64> coeffs, MatRef<c64> a, MutMatRef<c64> out, Allocator* scratch_alloc = nullptr);
+[[nodiscard]] Error polyvalm_into(ArrayRef<f64> coeffs, MatRef<f64> a, MutMatRef<f64> out,
+                                  Allocator* scratch_alloc = nullptr);
+[[nodiscard]] Result<Array<f64>> polyvalm(ArrayRef<f64> coeffs, MatRef<f64> a, Allocator* alloc = nullptr);
+
+[[nodiscard]] Error polyvalm_into(ArrayRef<c64> coeffs, MatRef<c64> a, MutMatRef<c64> out,
+                                  Allocator* scratch_alloc = nullptr);
 [[nodiscard]] Result<Array<c64>> polyvalm(ArrayRef<c64> coeffs, MatRef<c64> a, Allocator* alloc = nullptr);
 
 // ============================================================================
 // Roots & Expansion
 // ============================================================================
 
-/// Durand-Kerner / Aberth simultaneous root finder. Leading zeros are stripped; trailing
+/// Aberth-Ehrlich simultaneous root finder. Leading zeros are stripped; trailing
 /// zeros are returned as roots at the origin.
-[[nodiscard]] Array<c64> roots(ArrayRef<c64> coeffs, Allocator* alloc = nullptr);
-[[nodiscard]] Array<c64> roots(ArrayRef<f64> coeffs, Allocator* alloc = nullptr);
-[[nodiscard]] Result<usize> roots_into(ArrayRef<c64> coeffs, MutArrayRef<c64> out, Allocator* scratch_alloc = nullptr);
-[[nodiscard]] Result<usize> roots_into(ArrayRef<f64> coeffs, MutArrayRef<c64> out, Allocator* scratch_alloc = nullptr);
+[[nodiscard]] Result<Array<c64>> roots(ArrayRef<c64> coeffs, Allocator* alloc = nullptr);
+[[nodiscard]] Result<Array<c64>> roots(ArrayRef<f64> coeffs, Allocator* alloc = nullptr);
+[[nodiscard]] Result<usize> roots_into(ArrayRef<c64> coeffs, MutArrayRef<c64> out,
+                                       Allocator* scratch_alloc = nullptr);
+[[nodiscard]] Result<usize> roots_into(ArrayRef<f64> coeffs, MutArrayRef<c64> out,
+                                       Allocator* scratch_alloc = nullptr);
 
 /// Expand monic polynomial prod_i (x - r_i) returning complex coefficients (`size == root_list.size() + 1`).
-Error from_roots_c64_into(ArrayRef<c64> root_list, MutArrayRef<c64> out) noexcept;
+[[nodiscard]] Error from_roots_c64_into(ArrayRef<c64> root_list, MutArrayRef<c64> out) noexcept;
 [[nodiscard]] Array<c64> from_roots_c64(ArrayRef<c64> root_list, Allocator* alloc = nullptr);
 
 /// Expand monic polynomial prod_i (x - r_i) returning real parts of coefficients (`size == root_list.size() + 1`).
-Error from_roots_into(ArrayRef<c64> root_list, MutArrayRef<f64> out, Allocator* scratch_alloc = nullptr);
+[[nodiscard]] Error from_roots_into(ArrayRef<c64> root_list, MutArrayRef<f64> out,
+                                    Allocator* scratch_alloc = nullptr);
 [[nodiscard]] Array<f64> from_roots(ArrayRef<c64> root_list, Allocator* alloc = nullptr);
 
 // ============================================================================
 // Polynomial Arithmetic & Calculus
 // ============================================================================
 
-Error mul_into(ArrayRef<f64> a, ArrayRef<f64> b, MutArrayRef<f64> out) noexcept;
+[[nodiscard]] Error mul_into(ArrayRef<f64> a, ArrayRef<f64> b, MutArrayRef<f64> out) noexcept;
 [[nodiscard]] Array<f64> mul(ArrayRef<f64> a, ArrayRef<f64> b, Allocator* alloc = nullptr);
 
 struct DivResult {
@@ -72,19 +87,21 @@ struct DerivRatioResult {
 };
 
 /// Quotient rule derivative d/dx (b(x) / a(x)) = num(x) / den(x) (`ErrorCode::Singular` if `a` is zero/empty).
-[[nodiscard]] Result<DerivRatioResult> deriv_ratio(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* alloc = nullptr);
+[[nodiscard]] Result<DerivRatioResult> deriv_ratio(ArrayRef<f64> b, ArrayRef<f64> a,
+                                                   Allocator* alloc = nullptr);
 
 /// Antiderivative of p(x) with integration constant `k` (`size == max(1, p.size() + 1)`).
-Error integ_into(ArrayRef<f64> p, f64 k, MutArrayRef<f64> out) noexcept;
+[[nodiscard]] Error integ_into(ArrayRef<f64> p, f64 k, MutArrayRef<f64> out) noexcept;
 [[nodiscard]] Array<f64> integ(ArrayRef<f64> p, f64 k = 0.0, Allocator* alloc = nullptr);
 
 // ============================================================================
 // Curve Fitting (Householder QR on Vandermonde)
 // ============================================================================
 
-Error polyfit_into(ArrayRef<f64> x, ArrayRef<f64> y, i32 deg, MutArrayRef<f64> out_coeffs,
-                   Allocator* scratch_alloc = nullptr);
-[[nodiscard]] Result<Array<f64>> polyfit(ArrayRef<f64> x, ArrayRef<f64> y, i32 deg, Allocator* alloc = nullptr);
+[[nodiscard]] Error polyfit_into(ArrayRef<f64> x, ArrayRef<f64> y, i32 deg, MutArrayRef<f64> out_coeffs,
+                                 Allocator* scratch_alloc = nullptr);
+[[nodiscard]] Result<Array<f64>> polyfit(ArrayRef<f64> x, ArrayRef<f64> y, i32 deg,
+                                         Allocator* alloc = nullptr);
 
 // ============================================================================
 // Pade Time-Delay Approximant of exp(-t * s)
@@ -95,7 +112,8 @@ struct PadeResult {
     Array<f64> den;
 };
 
-Error pade_delay_into(f64 t, i32 order, MutArrayRef<f64> out_num, MutArrayRef<f64> out_den) noexcept;
+[[nodiscard]] Error pade_delay_into(f64 t, i32 order, MutArrayRef<f64> out_num,
+                                    MutArrayRef<f64> out_den) noexcept;
 [[nodiscard]] Result<PadeResult> pade_delay(f64 t, i32 order, Allocator* alloc = nullptr);
 
 // ============================================================================

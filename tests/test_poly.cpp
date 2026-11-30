@@ -32,18 +32,18 @@ void test_roots_and_expand() {
     check_near(coeffs[3], 6.0, 1e-14, "from_roots c3");
 
     auto rs = keel::poly::roots(keel::ArrayRef<keel::f64>(coeffs.data(), coeffs.size()));
-    check(rs.size() == 3, "roots count");
+    check(rs.is_ok() && rs->size() == 3, "roots count");
     auto ccoeffs = keel::poly::from_roots_c64(expected_roots);
     for (keel::usize i = 0; i < 3; ++i) {
         const keel::c64 val = keel::poly::polyval(
-            keel::ArrayRef<keel::c64>(ccoeffs.data(), ccoeffs.size()), rs[i]);
+            keel::ArrayRef<keel::c64>(ccoeffs.data(), ccoeffs.size()), (*rs)[i]);
         check_near(keel::abs(val), 0.0, 1e-12, "root evaluates to zero");
     }
 
     // Leading and trailing zeros: 0*x^3 + x^2 - x = x(x - 1)
     const keel::f64 zpoly[4] = {0.0, 1.0, -1.0, 0.0};
     auto r2 = keel::poly::roots(zpoly);
-    check(r2.size() == 2, "roots with leading/trailing zero");
+    check(r2.is_ok() && r2->size() == 2, "roots with leading/trailing zero");
 
     // Large-scale roots (previously overflowed Cauchy radius): (x - 1e4)(x - 2e4)(x - 3e4)(x - 4e4)
     const keel::c64 big_r[4] = {
@@ -51,11 +51,11 @@ void test_roots_and_expand() {
     };
     auto big_p = keel::poly::from_roots_c64(big_r);
     auto big_found = keel::poly::roots(keel::ArrayRef<keel::c64>(big_p.data(), big_p.size()));
-    check(big_found.size() == 4, "big roots count");
+    check(big_found.is_ok() && big_found->size() == 4, "big roots count");
     for (keel::usize i = 0; i < 4; ++i) {
         keel::f64 best = 1e30;
         for (keel::usize j = 0; j < 4; ++j) {
-            best = keel::min(best, keel::abs(big_found[i] - big_r[j]));
+            best = keel::min(best, keel::abs((*big_found)[i] - big_r[j]));
         }
         check(best < 1e-8, "big root accuracy");
     }
@@ -64,19 +64,19 @@ void test_roots_and_expand() {
     const keel::c64 tiny_r[3] = {keel::c64(1e-8, 0.0), keel::c64(-2e-8, 0.0), keel::c64(3e-8, 0.0)};
     auto tiny_p = keel::poly::from_roots_c64(tiny_r);
     auto tiny_found = keel::poly::roots(keel::ArrayRef<keel::c64>(tiny_p.data(), tiny_p.size()));
-    check(tiny_found.size() == 3, "tiny roots count");
+    check(tiny_found.is_ok() && tiny_found->size() == 3, "tiny roots count");
     for (keel::usize i = 0; i < 3; ++i) {
         keel::f64 best = 1e30;
         for (keel::usize j = 0; j < 3; ++j) {
-            best = keel::min(best, keel::abs(tiny_found[i] - tiny_r[j]));
+            best = keel::min(best, keel::abs((*tiny_found)[i] - tiny_r[j]));
         }
         check(best < 1e-20, "tiny root accuracy");
     }
 
-    // Non-finite input returns NaN roots without hanging
+    // Non-finite input returns InvalidArgument without hanging
     const keel::f64 nan_p[3] = {1.0, keel::kNaN, 1.0};
     auto nan_r = keel::poly::roots(nan_p);
-    check(nan_r.size() == 2 && keel::is_nan(nan_r[0].real()), "roots NaN guard");
+    check(nan_r.is_err() && nan_r.error().code == keel::ErrorCode::InvalidArgument, "roots NaN guard");
 }
 
 void test_arith_and_calculus() {
@@ -125,13 +125,25 @@ void test_arith_and_calculus() {
     check_near(ip[0], 1.0, 1e-14, "integ[0]");
     check_near(ip[3], 2.0, 1e-14, "integ[3]");
 
-    // polyvalm safety on undersized/non-square MatRef
+    // polyvalm safety on undersized/non-square MatRef + f64 polyvalm & horner_deriv
     const keel::c64 pm_c[2] = {keel::c64(1.0, 0.0), keel::c64(2.0, 0.0)};
     const keel::c64 pm_small[1] = {keel::c64(3.0, 0.0)};
     const keel::MatRef<keel::c64> bad_mat(keel::ArrayRef<keel::c64>(pm_small, 1), 100, 100);
     auto pm_bad = keel::poly::polyvalm(pm_c, bad_mat);
     check(pm_bad.is_err() && pm_bad.error().code == keel::ErrorCode::InvalidArgument,
           "polyvalm rejects undersized matrix without huge alloc");
+
+    const keel::f64 hd_rf[3] = {2.0, -3.0, 5.0};
+    const auto hdr = keel::poly::horner_deriv(hd_rf, 4.0);
+    check_near(hdr.p, 25.0, 1e-14, "horner_deriv f64 p");
+    check_near(hdr.dp, 13.0, 1e-14, "horner_deriv f64 dp");
+
+    const keel::f64 pm_f_a[4] = {1.0, 0.0, 2.0, 3.0}; // [[1, 2], [0, 3]] col-major; A^2 = [[1, 8], [0, 9]]
+    auto pm_f = keel::poly::polyvalm(hd_rf, keel::MatRef<keel::f64>(pm_f_a, 2, 2));
+    check(pm_f.is_ok() && pm_f->size() == 4, "polyvalm f64 ok");
+    check_near((*pm_f)[0], 2.0 * 1.0 - 3.0 * 1.0 + 5.0, 1e-14, "polyvalm f64 (0,0)");
+    check_near((*pm_f)[2], 2.0 * 8.0 - 3.0 * 2.0, 1e-14, "polyvalm f64 (0,1)");
+    check_near((*pm_f)[3], 2.0 * 9.0 - 3.0 * 3.0 + 5.0, 1e-14, "polyvalm f64 (1,1)");
 }
 
 void test_polyfit_and_pade() {
@@ -262,16 +274,14 @@ void dump_reference() {
     const keel::f64 pv_c[5] = {2.5, -1.25, 0.0, 3.75, -4.5};
     const keel::f64 pv_x[4] = {-2.5, 0.0, 1.5, 3.25};
     keel::f64 pv_out[4];
-    keel::poly::polyval_batch(pv_c, pv_x, pv_out);
+    (void)keel::poly::polyval_batch(pv_c, pv_x, pv_out);
     dump_f64_array("polyval_batch", pv_out);
 
     const keel::c64 hd_c[4] = {
         keel::c64(1.0, -0.5), keel::c64(-2.0, 1.0), keel::c64(0.5, 0.25), keel::c64(3.0, -1.0)
     };
-    keel::c64 h_p;
-    keel::c64 h_dp;
-    keel::poly::horner_deriv(hd_c, keel::c64(1.2, -0.7), h_p, h_dp);
-    const keel::c64 hd_out[2] = {h_p, h_dp};
+    const auto hd = keel::poly::horner_deriv(hd_c, keel::c64(1.2, -0.7));
+    const keel::c64 hd_out[2] = {hd.p, hd.dp};
     dump_c64_array("horner_deriv", hd_out);
 
     // 2. polyvalm (3x3 column-major)
@@ -289,24 +299,24 @@ void dump_reference() {
     // 3. roots: real mixed, complex coeffs, high-degree Wilkinson-10, scaled huge/tiny
     const keel::f64 r_real[6] = {1.0, -3.0, 4.0, -2.0, 5.0, -1.0};
     auto r_real_out = keel::poly::roots(r_real);
-    dump_c64_array("roots_real", keel::ArrayRef<keel::c64>(r_real_out.data(), r_real_out.size()));
+    dump_c64_array("roots_real", *r_real_out);
 
     auto r_cx_out = keel::poly::roots(hd_c);
-    dump_c64_array("roots_cx", keel::ArrayRef<keel::c64>(r_cx_out.data(), r_cx_out.size()));
+    dump_c64_array("roots_cx", *r_cx_out);
 
     keel::c64 w10_r[10];
     for (keel::usize i = 0; i < 10; ++i) w10_r[i] = keel::c64(keel::as<keel::f64>(i + 1), 0.0);
     auto w10_p = keel::poly::from_roots(w10_r);
     dump_f64_array("from_roots_w10", keel::ArrayRef<keel::f64>(w10_p.data(), w10_p.size()));
     auto w10_found = keel::poly::roots(keel::ArrayRef<keel::f64>(w10_p.data(), w10_p.size()));
-    dump_c64_array("roots_w10", keel::ArrayRef<keel::c64>(w10_found.data(), w10_found.size()));
+    dump_c64_array("roots_w10", *w10_found);
 
     const keel::c64 big_r[4] = {
         keel::c64(1e5, 0.0), keel::c64(-2e5, 3e5), keel::c64(-2e5, -3e5), keel::c64(5e5, 0.0)
     };
     auto big_p = keel::poly::from_roots(big_r);
     auto big_found = keel::poly::roots(keel::ArrayRef<keel::f64>(big_p.data(), big_p.size()));
-    dump_c64_array("roots_big", keel::ArrayRef<keel::c64>(big_found.data(), big_found.size()));
+    dump_c64_array("roots_big", *big_found);
 
     // 4. mul, div, deriv, deriv_ratio, integ
     const keel::f64 pa[4] = {1.5, -2.0, 0.5, 4.0};
