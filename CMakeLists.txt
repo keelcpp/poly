@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.21)
 project(keel_poly VERSION 1.1.0 LANGUAGES CXX)
 
 option(KEEL_POLY_NO_EXCEPTIONS_RTTI "Compile keel_poly without C++ exceptions and RTTI" OFF)
+option(KEEL_POLY_WARNINGS_AS_ERRORS "Treat compiler warnings as errors in keel_poly" ${PROJECT_IS_TOP_LEVEL})
 option(KEEL_POLY_BUILD_TESTS "Build keel_poly unit tests and header purity checks" ${PROJECT_IS_TOP_LEVEL})
 
 if(NOT TARGET keel::keel)
@@ -18,7 +19,7 @@ if(NOT TARGET keel::keel)
     FetchContent_Declare(
         keel
         GIT_REPOSITORY https://github.com/keelcpp/keel.git
-        GIT_TAG        6c96ea217ed15efa7fba91b1ac893c680415b7ef
+        GIT_TAG        befcdeb5e42861791535c3a22948cf14f3b50241
     )
     FetchContent_MakeAvailable(keel)
 endif()
@@ -44,7 +45,6 @@ target_include_directories(keel_poly PUBLIC
 )
 
 if(MSVC)
-    target_compile_options(keel_poly PRIVATE /W4 /utf-8)
     if(KEEL_POLY_NO_EXCEPTIONS_RTTI)
         string(REGEX REPLACE "/EH[a-z]+" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
         string(REGEX REPLACE "/GR" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
@@ -52,7 +52,6 @@ if(MSVC)
         target_compile_definitions(keel_poly PUBLIC _HAS_EXCEPTIONS=0)
     endif()
 else()
-    target_compile_options(keel_poly PRIVATE -Wall -Wextra -Wpedantic)
     if(KEEL_POLY_NO_EXCEPTIONS_RTTI)
         target_compile_options(keel_poly PUBLIC -fno-exceptions -fno-rtti)
     endif()
@@ -62,17 +61,20 @@ if(KEEL_POLY_BUILD_TESTS)
     enable_testing()
 endif()
 
-if(COMMAND keel_enforce_guidelines)
-    keel_enforce_guidelines(keel_poly
-        SCOPE ALL
-        BAN_RAW_INTS ALL
-        BAN_RAW_FLOATS ALL
-        HEADERS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include"
-        STANDALONE_HEADERS ${KEEL_POLY_BUILD_TESTS}
-        TEST_NAME test_guidelines_headers
-        WARNINGS OFF
-    )
-endif()
+keel_enforce_guidelines(keel_poly
+    SCOPE ALL
+    BAN_STL ON
+    BAN_RAW_INTS ALL
+    BAN_RAW_FLOATS ALL
+    BAN_ARITHMETIC_STATIC_CAST ALL
+    ALLOW_STDEXCEPT OFF
+    HEADERS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    SCAN_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    STANDALONE_HEADERS ${KEEL_POLY_BUILD_TESTS}
+    TEST_NAME test_guidelines_headers
+    WARNINGS ON
+    WARNINGS_AS_ERRORS ${KEEL_POLY_WARNINGS_AS_ERRORS}
+)
 
 include(CMakePackageConfigHelpers)
 install(TARGETS keel_poly EXPORT keel_polyTargets
@@ -107,19 +109,16 @@ if(KEEL_POLY_BUILD_TESTS)
 
     add_executable(test_poly tests/test_poly.cpp)
     target_link_libraries(test_poly PRIVATE keel::poly)
-    if(MSVC)
-        target_compile_options(test_poly PRIVATE /W4 /utf-8)
-    else()
-        target_compile_options(test_poly PRIVATE -Wall -Wextra -Wpedantic)
-    endif()
-    if(COMMAND keel_enforce_guidelines)
-        keel_enforce_guidelines(test_poly
-            SCOPE ALL
-            BAN_RAW_INTS ALL
-            BAN_RAW_FLOATS ALL
-            WARNINGS OFF
-        )
-    endif()
+    keel_enforce_guidelines(test_poly
+        SCOPE ALL
+        BAN_STL ON
+        BAN_RAW_INTS ALL
+        BAN_RAW_FLOATS ALL
+        BAN_ARITHMETIC_STATIC_CAST ALL
+        ALLOW_STDEXCEPT OFF
+        WARNINGS ON
+        WARNINGS_AS_ERRORS ${KEEL_POLY_WARNINGS_AS_ERRORS}
+    )
     add_test(NAME test_poly COMMAND test_poly)
 
     get_target_property(KEEL_CORE_INC_DIRS keel::keel INTERFACE_INCLUDE_DIRECTORIES)
