@@ -9,7 +9,20 @@
 #include "keel/ref.h"
 #include "keel/result.h"
 
-namespace keel::poly {
+namespace stem::poly {
+
+using keel::Allocator;
+using keel::Array;
+using keel::ArrayRef;
+using keel::c64;
+using keel::Error;
+using keel::f64;
+using keel::i32;
+using keel::MatRef;
+using keel::MutArrayRef;
+using keel::MutMatRef;
+using keel::Result;
+using keel::usize;
 
 // ============================================================================
 // Horner Evaluation & Matrix Polynomials
@@ -134,4 +147,4 @@ struct ResidueResult {
 /// Supports both simple and repeated poles.
 [[nodiscard]] Result<ResidueResult> residuez(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* alloc = nullptr);
 
-} // namespace keel::poly
+} // namespace stem::poly

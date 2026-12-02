@@ -1,4 +1,4 @@
-# keel::poly
+# stem::poly
 
 Zero-STL C++20 numerical polynomial algorithms built on [`keel`](https://github.com/keelcpp/keel).
 
@@ -15,10 +15,10 @@ Zero-STL C++20 numerical polynomial algorithms built on [`keel`](https://github.
 ## Usage
 
 ```cpp
-#include <keel/poly.h>
+#include <stem/poly.h>
 
 keel::f64 p[3] = {1.0, -3.0, 2.0}; // x^2 - 3x + 2
-auto r = keel::poly::roots(p);     // {1, 2}
+auto r = stem::poly::roots(p);     // {1, 2}
 ```
 
 ## Build & Test
@@ -32,7 +32,7 @@ ctest --test-dir build --output-on-failure
 `-fno-exceptions -fno-rtti` build:
 
 ```bash
-cmake -S . -B build-noeh -DCMAKE_BUILD_TYPE=Release -DKEEL_POLY_NO_EXCEPTIONS_RTTI=ON
+cmake -S . -B build-noeh -DCMAKE_BUILD_TYPE=Release -DSTEM_POLY_NO_EXCEPTIONS_RTTI=ON
 cmake --build build-noeh -j
 ctest --test-dir build-noeh --output-on-failure
 ```

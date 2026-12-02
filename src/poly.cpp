@@ -1,8 +1,10 @@
-#include "keel/poly.h"
+#include "stem/poly.h"
 
 #include "keel/arena.h"
 
-namespace keel::poly {
+using namespace keel;
+
+namespace stem::poly {
 
 namespace {
 
@@ -1397,4 +1399,4 @@ Result<ResidueResult> residuez(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* allo
     return out;
 }
 
-} // namespace keel::poly
+} // namespace stem::poly

@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.21)
-project(keel_poly VERSION 1.1.0 LANGUAGES CXX)
+project(stem_poly VERSION 1.1.0 LANGUAGES CXX)
 
-option(KEEL_POLY_NO_EXCEPTIONS_RTTI "Compile keel_poly without C++ exceptions and RTTI" OFF)
-option(KEEL_POLY_WARNINGS_AS_ERRORS "Treat compiler warnings as errors in keel_poly" ${PROJECT_IS_TOP_LEVEL})
-option(KEEL_POLY_BUILD_TESTS "Build keel_poly unit tests and header purity checks" ${PROJECT_IS_TOP_LEVEL})
+option(STEM_POLY_NO_EXCEPTIONS_RTTI "Compile stem_poly without C++ exceptions and RTTI" OFF)
+option(STEM_POLY_WARNINGS_AS_ERRORS "Treat compiler warnings as errors in stem_poly" ${PROJECT_IS_TOP_LEVEL})
+option(STEM_POLY_BUILD_TESTS "Build stem_poly unit tests and header purity checks" ${PROJECT_IS_TOP_LEVEL})
 
 if(NOT TARGET keel::keel)
     find_package(keel QUIET CONFIG)
@@ -12,103 +12,106 @@ if(NOT TARGET keel::keel)
     include(FetchContent)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../keel/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL)
         set(FETCHCONTENT_SOURCE_DIR_KEEL "${CMAKE_CURRENT_SOURCE_DIR}/../keel" CACHE PATH "Local keel checkout")
+    elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../keelcpp/keel/CMakeLists.txt" AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_KEEL)
+        set(FETCHCONTENT_SOURCE_DIR_KEEL "${CMAKE_CURRENT_SOURCE_DIR}/../../keelcpp/keel" CACHE PATH "Local keel checkout")
     endif()
-    if(KEEL_POLY_NO_EXCEPTIONS_RTTI)
+    if(STEM_POLY_NO_EXCEPTIONS_RTTI)
         set(KEEL_NO_EXCEPTIONS_RTTI ON CACHE BOOL "" FORCE)
     endif()
     FetchContent_Declare(
         keel
         GIT_REPOSITORY https://github.com/keelcpp/keel.git
-        GIT_TAG        befcdeb5e42861791535c3a22948cf14f3b50241
+        GIT_TAG        4d7151744f7963edfaf5bb50a701efac344f769e
     )
     FetchContent_MakeAvailable(keel)
 endif()
 
-add_library(keel_poly STATIC
+add_library(stem_poly STATIC
     src/poly.cpp
 )
-add_library(keel::poly ALIAS keel_poly)
+add_library(stem::poly ALIAS stem_poly)
 
-target_link_libraries(keel_poly PUBLIC keel::keel)
+target_link_libraries(stem_poly PUBLIC keel::keel)
 
-target_compile_features(keel_poly PUBLIC cxx_std_20)
-set_target_properties(keel_poly PROPERTIES
+target_compile_features(stem_poly PUBLIC cxx_std_20)
+set_target_properties(stem_poly PROPERTIES
     CXX_STANDARD 20
     CXX_STANDARD_REQUIRED ON
     CXX_EXTENSIONS OFF
     POSITION_INDEPENDENT_CODE ON
 )
 
-target_include_directories(keel_poly PUBLIC
+target_include_directories(stem_poly PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>
 )
 
 if(MSVC)
-    if(KEEL_POLY_NO_EXCEPTIONS_RTTI)
+    if(STEM_POLY_NO_EXCEPTIONS_RTTI)
         string(REGEX REPLACE "/EH[a-z]+" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
         string(REGEX REPLACE "/GR" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
-        target_compile_options(keel_poly PUBLIC /EHs-c- /GR-)
-        target_compile_definitions(keel_poly PUBLIC _HAS_EXCEPTIONS=0)
+        target_compile_options(stem_poly PUBLIC /EHs-c- /GR-)
+        target_compile_definitions(stem_poly PUBLIC _HAS_EXCEPTIONS=0)
     endif()
 else()
-    if(KEEL_POLY_NO_EXCEPTIONS_RTTI)
-        target_compile_options(keel_poly PUBLIC -fno-exceptions -fno-rtti)
+    if(STEM_POLY_NO_EXCEPTIONS_RTTI)
+        target_compile_options(stem_poly PUBLIC -fno-exceptions -fno-rtti)
     endif()
 endif()
 
-if(KEEL_POLY_BUILD_TESTS)
+if(STEM_POLY_BUILD_TESTS)
     enable_testing()
 endif()
 
-keel_enforce_guidelines(keel_poly
+keel_enforce_guidelines(stem_poly
     SCOPE ALL
     BAN_STL ON
     BAN_RAW_INTS ALL
     BAN_RAW_FLOATS ALL
     BAN_ARITHMETIC_STATIC_CAST ALL
     ALLOW_STDEXCEPT OFF
+    ALLOWED_ANGLE_PREFIXES "keel/" "stem/"
     HEADERS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include"
     SCAN_DIRS "${CMAKE_CURRENT_SOURCE_DIR}/src"
-    STANDALONE_HEADERS ${KEEL_POLY_BUILD_TESTS}
+    STANDALONE_HEADERS ${STEM_POLY_BUILD_TESTS}
     TEST_NAME test_guidelines_headers
     WARNINGS ON
-    WARNINGS_AS_ERRORS ${KEEL_POLY_WARNINGS_AS_ERRORS}
+    WARNINGS_AS_ERRORS ${STEM_POLY_WARNINGS_AS_ERRORS}
 )
 
 include(CMakePackageConfigHelpers)
-install(TARGETS keel_poly EXPORT keel_polyTargets
+install(TARGETS stem_poly EXPORT stem_polyTargets
     ARCHIVE DESTINATION lib
     LIBRARY DESTINATION lib
     RUNTIME DESTINATION bin
 )
-install(DIRECTORY include/keel DESTINATION include)
-install(EXPORT keel_polyTargets
-    FILE keel_polyTargets.cmake
-    NAMESPACE keel::
-    DESTINATION lib/cmake/keel_poly
+install(DIRECTORY include/stem DESTINATION include)
+install(EXPORT stem_polyTargets
+    FILE stem_polyTargets.cmake
+    NAMESPACE stem::
+    DESTINATION lib/cmake/stem_poly
 )
 configure_package_config_file(
-    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/keel_polyConfig.cmake.in"
-    "${CMAKE_CURRENT_BINARY_DIR}/keel_polyConfig.cmake"
-    INSTALL_DESTINATION lib/cmake/keel_poly
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/stem_polyConfig.cmake.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/stem_polyConfig.cmake"
+    INSTALL_DESTINATION lib/cmake/stem_poly
 )
 write_basic_package_version_file(
-    "${CMAKE_CURRENT_BINARY_DIR}/keel_polyConfigVersion.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/stem_polyConfigVersion.cmake"
     VERSION ${PROJECT_VERSION}
     COMPATIBILITY SameMajorVersion
 )
 install(FILES
-    "${CMAKE_CURRENT_BINARY_DIR}/keel_polyConfig.cmake"
-    "${CMAKE_CURRENT_BINARY_DIR}/keel_polyConfigVersion.cmake"
-    DESTINATION lib/cmake/keel_poly
+    "${CMAKE_CURRENT_BINARY_DIR}/stem_polyConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/stem_polyConfigVersion.cmake"
+    DESTINATION lib/cmake/stem_poly
 )
 
-if(KEEL_POLY_BUILD_TESTS)
+if(STEM_POLY_BUILD_TESTS)
     enable_testing()
 
     add_executable(test_poly tests/test_poly.cpp)
-    target_link_libraries(test_poly PRIVATE keel::poly)
+    target_link_libraries(test_poly PRIVATE stem::poly)
     keel_enforce_guidelines(test_poly
         SCOPE ALL
         BAN_STL ON
@@ -116,8 +119,9 @@ if(KEEL_POLY_BUILD_TESTS)
         BAN_RAW_FLOATS ALL
         BAN_ARITHMETIC_STATIC_CAST ALL
         ALLOW_STDEXCEPT OFF
+        ALLOWED_ANGLE_PREFIXES "keel/" "stem/"
         WARNINGS ON
-        WARNINGS_AS_ERRORS ${KEEL_POLY_WARNINGS_AS_ERRORS}
+        WARNINGS_AS_ERRORS ${STEM_POLY_WARNINGS_AS_ERRORS}
     )
     add_test(NAME test_poly COMMAND test_poly)
 
