@@ -78,7 +78,7 @@ c64 refine_multiple_root_real_poly(ArrayRef<c64> a_cx, c64 p, usize mult, Alloca
         p -= step;
         if (abs(step) <= 1e-15 * max(1.0, abs(p))) break;
     }
-    if (abs(p.imag()) < 1e-12 * max(1.0, abs(p))) {
+    if (keel::abs(p.imag()) < 1e-12 * max(1.0, abs(p))) {
         p = c64(p.real(), 0.0);
     }
     return p;
@@ -416,13 +416,13 @@ Result<Array<c64>> roots(ArrayRef<c64> coeffs, Allocator* alloc) {
         for (usize k = 1; k <= n; ++k) {
             const f64 ak = abs(c[k]);
             if (ak > 0.0) {
-                const f64 rk = pow(ak, 1.0 / as<f64>(k));
+                const f64 rk = keel::pow(ak, 1.0 / as<f64>(k));
                 if (rk > max_r) max_r = rk;
             }
         }
         i32 s_exp = 0;
         if (max_r > 0.0 && is_finite(max_r)) {
-            s_exp = as<i32>(floor(log2(max_r)));
+            s_exp = as<i32>(keel::floor(keel::log2(max_r)));
         }
 
         Array<c64> cs(salloc);
@@ -430,17 +430,17 @@ Result<Array<c64>> roots(ArrayRef<c64> coeffs, Allocator* alloc) {
         cs[0] = c64(1.0, 0.0);
         for (usize k = 1; k <= n; ++k) {
             const i32 shift = -as<i32>(k) * s_exp;
-            cs[k] = c64(ldexp(c[k].real(), shift), ldexp(c[k].imag(), shift));
+            cs[k] = c64(keel::ldexp(c[k].real(), shift), keel::ldexp(c[k].imag(), shift));
         }
         Array<c64> rev_cs(salloc);
         rev_cs.resize(m);
         for (usize k = 0; k < m; ++k) rev_cs[k] = cs[n - k];
 
-        const f64 geom = pow(abs(cs[n]), 1.0 / as<f64>(n));
+        const f64 geom = keel::pow(abs(cs[n]), 1.0 / as<f64>(n));
         const f64 radius = clamp(0.5 * (1.0 + geom), 0.5, 2.0);
         for (usize k = 0; k < n; ++k) {
             const f64 theta = kTau * as<f64>(k) / as<f64>(n) + 0.123456789;
-            r[k] = c64(radius * cos(theta), radius * sin(theta));
+            r[k] = c64(radius * keel::cos(theta), radius * keel::sin(theta));
         }
 
         constexpr i32 kMaxIter = 500;
@@ -520,7 +520,7 @@ Result<Array<c64>> roots(ArrayRef<c64> coeffs, Allocator* alloc) {
 
         if (s_exp != 0) {
             for (usize k = 0; k < n; ++k) {
-                r[k] = c64(ldexp(r[k].real(), s_exp), ldexp(r[k].imag(), s_exp));
+                r[k] = c64(keel::ldexp(r[k].real(), s_exp), keel::ldexp(r[k].imag(), s_exp));
             }
         }
     }
@@ -816,7 +816,7 @@ Error polyfit_into(ArrayRef<f64> x, ArrayRef<f64> y, i32 deg, MutArrayRef<f64> o
         const f64 dx = x[i] - mu;
         var += dx * dx;
     }
-    const f64 sigma = sqrt(var / as<f64>(m));
+    const f64 sigma = keel::sqrt(var / as<f64>(m));
     if (sigma == 0.0) {
         f64 sum_y = 0.0;
         for (usize i = 0; i < m; ++i) sum_y += y[i];
@@ -845,7 +845,7 @@ Error polyfit_into(ArrayRef<f64> x, ArrayRef<f64> y, i32 deg, MutArrayRef<f64> o
             const f64 val = a_mat[k * m + i];
             norm2 += val * val;
         }
-        const f64 norm_x = sqrt(norm2);
+        const f64 norm_x = keel::sqrt(norm2);
         if (norm_x == 0.0) continue;
         const f64 akk = a_mat[k * m + k];
         const f64 alpha = (akk >= 0.0) ? -norm_x : norm_x;
@@ -875,7 +875,7 @@ Error polyfit_into(ArrayRef<f64> x, ArrayRef<f64> y, i32 deg, MutArrayRef<f64> o
 
     f64 max_diag = 0.0;
     for (usize k = 0; k < np; ++k) {
-        const f64 d = abs(a_mat[k * m + k]);
+        const f64 d = keel::abs(a_mat[k * m + k]);
         if (d > max_diag) max_diag = d;
     }
     const f64 diag_tol = 1e-14 * max_diag;
@@ -886,7 +886,7 @@ Error polyfit_into(ArrayRef<f64> x, ArrayRef<f64> y, i32 deg, MutArrayRef<f64> o
         f64 s = rhs[k];
         for (usize c = k + 1; c < np; ++c) s -= a_mat[c * m + k] * q[c];
         const f64 diag = a_mat[k * m + k];
-        q[k] = (abs(diag) > diag_tol) ? (s / diag) : 0.0;
+        q[k] = (keel::abs(diag) > diag_tol) ? (s / diag) : 0.0;
     }
 
     const f64 a_lin = 1.0 / sigma;
@@ -1032,7 +1032,7 @@ Result<ResidueResult> residue(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* alloc
             }
             if (g.m > 1) {
                 g.p /= as<f64>(g.m);
-                if (abs(g.p.imag()) < 5e-4 * (1.0 + abs(g.p))) {
+                if (keel::abs(g.p.imag()) < 5e-4 * (1.0 + abs(g.p))) {
                     g.p = c64(g.p.real(), 0.0);
                 }
                 g.p = refine_multiple_root_real_poly(
@@ -1207,7 +1207,7 @@ Result<ResidueResult> residuez(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* allo
 
     KEEL_TRY_ASSIGN(Array<c64> poles, roots(ArrayRef<f64>(a_poly.data(), a_poly.size()), salloc));
     for (usize i = 0; i < poles.size(); ++i) {
-        if (abs(poles[i].imag()) < 1e-4 * (1.0 + abs(poles[i]))) {
+        if (keel::abs(poles[i].imag()) < 1e-4 * (1.0 + abs(poles[i]))) {
             poles[i] = c64(poles[i].real(), 0.0);
         }
     }
@@ -1263,7 +1263,7 @@ Result<ResidueResult> residuez(ArrayRef<f64> b, ArrayRef<f64> a, Allocator* allo
             }
             if (count > 1) {
                 c64 p_ref = sum_p / as<f64>(count);
-                if (abs(p_ref.imag()) < 5e-4 * (1.0 + abs(p_ref))) {
+                if (keel::abs(p_ref.imag()) < 5e-4 * (1.0 + abs(p_ref))) {
                     p_ref = c64(p_ref.real(), 0.0);
                 }
                 p_ref = refine_multiple_root_real_poly(
