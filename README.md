@@ -2,6 +2,12 @@
 
 Zero-STL C++20 numerical polynomial algorithms built on [`keel`](https://github.com/keelcpp/keel).
 
+## SAST Tools
+
+[![PVS-Studio](https://img.shields.io/badge/PVS--Studio-SAST%20Verified-01a8e5?style=for-the-badge)](https://pvs-studio.com/pvs-studio/?utm_source=website&utm_medium=github&utm_campaign=open_source)
+
+[PVS-Studio](https://pvs-studio.com/pvs-studio/?utm_source=website&utm_medium=github&utm_campaign=open_source) - static code analyzer for Enterprise (C, C++, C#, Go, and Java) and Web (JS and TS) development.
+
 ## Features
 
 - **Evaluation**: Horner scalar/batch evaluation (`polyval`, `polyval_batch`, `horner_deriv`) and matrix polynomial evaluation (`polyvalm`)
